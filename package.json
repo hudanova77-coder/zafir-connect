@@ -1,0 +1,11 @@
+{
+  "name": "zafir-connect",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two-person room-code video calling website using WebRTC and Socket.IO",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
