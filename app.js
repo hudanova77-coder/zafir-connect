@@ -1,5 +1,8 @@
+
 const socket = io();
+
 const $ = id => document.getElementById(id);
+
 let roomCode = "";
 let localStream = null;
 let pc = null;
@@ -8,8 +11,8 @@ let pendingCandidates = [];
 
 const config = {
   iceServers: [
-    { urls: "stun:stun.l.google.com:19302" }
-    // For reliable calls across restrictive networks, add a TURN service here.
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
   ]
 };
 
@@ -18,137 +21,274 @@ function makeCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return Array.from(bytes, b => chars[b % chars.length]).join("");
 }
+
 function showHome(message = "") {
   $("welcome").classList.remove("hidden");
   $("call").classList.add("hidden");
   $("homeStatus").textContent = message;
 }
+
 function showCall() {
   $("welcome").classList.add("hidden");
   $("call").classList.remove("hidden");
   $("roomLabel").textContent = roomCode;
 }
+
 async function startRoom(code) {
-  if (!code || code.length !== 6) {
-    $("homeStatus").textContent = "Please enter a valid 6-character room code.";
+  if (roomCode) return;
+
+  code = String(code || "").trim().toUpperCase();
+
+  if (!/^[A-Z0-9]{6}$/.test(code)) {
+    $("homeStatus").textContent = "Enter a valid 6-character room code.";
     return;
   }
-  $("homeStatus").textContent = "Requesting camera and microphone permission…";
+
+  $("homeStatus").textContent = "Requesting camera permission...";
+
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-    $("localVideo").srcObject = localStream;
-    $("localPlaceholder").classList.add("hidden");
-  } catch (err) {
-    $("homeStatus").textContent = "Camera/microphone permission is needed. Check browser permissions and use HTTPS.";
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: true
+    });
+  } catch (error) {
+    $("homeStatus").textContent =
+      "Camera or microphone permission denied. Please allow access and try again.";
     return;
   }
-  roomCode = code.toUpperCase();
-  $("callStatus").textContent = "Joining room…";
+
+  roomCode = code;
+  $("localVideo").srcObject = localStream;
+  $("localPlaceholder").classList.add("hidden");
+
   showCall();
+  $("callStatus").textContent = "Joining room...";
+
   socket.emit("join-room", { roomCode });
 }
+
 function createPeer() {
   if (pc) return pc;
+
   pc = new RTCPeerConnection(config);
-  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+  localStream.getTracks().forEach(track => {
+    pc.addTrack(track, localStream);
+  });
+
   pc.ontrack = event => {
     $("remoteVideo").srcObject = event.streams[0];
     $("remotePlaceholder").classList.add("hidden");
-    $("callStatus").textContent = "You're on a call.";
+    $("callStatus").textContent = "Video call connected!";
   };
+
   pc.onicecandidate = event => {
-    if (event.candidate) socket.emit("ice-candidate", event.candidate);
+    if (event.candidate) {
+      socket.emit("ice-candidate", event.candidate);
+    }
   };
+
   pc.onconnectionstatechange = () => {
     if (!pc) return;
+
     const state = pc.connectionState;
-    if (state === "connected") $("callStatus").textContent = "Connected — enjoy your conversation.";
-    if (state === "failed") $("callStatus").textContent = "Connection failed. A TURN server may be required on this network.";
-    if (state === "disconnected") $("callStatus").textContent = "Connection interrupted…";
+
+    if (state === "connected") {
+      $("callStatus").textContent = "Connected successfully!";
+    } else if (state === "failed") {
+      $("callStatus").textContent =
+        "Connection failed. This network may require a TURN server.";
+    } else if (state === "disconnected") {
+      $("callStatus").textContent = "Connection interrupted...";
+    }
   };
+
   return pc;
 }
+
 async function makeOffer() {
-  const peer = createPeer();
-  const offer = await peer.createOffer();
-  await peer.setLocalDescription(offer);
-  socket.emit("offer", offer);
+  try {
+    const peer = createPeer();
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    socket.emit("offer", offer);
+  } catch (error) {
+    $("callStatus").textContent = "Could not start the call.";
+    console.error(error);
+  }
 }
-socket.on("room-joined", async ({ isInitiator: first }) => {
-  isInitiator = first;
-  $("callStatus").textContent = first ? "Room created. Waiting for the other person…" : "Joined. Connecting…";
-  if (!first) createPeer();
+
+async function addPendingCandidates() {
+  if (!pc || !pc.remoteDescription) return;
+
+  for (const candidate of pendingCandidates) {
+    await pc.addIceCandidate(candidate);
+  }
+
+  pendingCandidates = [];
+}
+
+socket.on("room-joined", async data => {
+  isInitiator = data.isInitiator;
+
+  $("callStatus").textContent = isInitiator
+    ? "Room created. Waiting for someone to join..."
+    : "Joined room. Connecting...";
+
+  if (!isInitiator) createPeer();
 });
+
 socket.on("peer-joined", async () => {
-  $("callStatus").textContent = "The other person joined. Connecting…";
+  $("callStatus").textContent = "Other person joined. Connecting...";
   if (isInitiator) await makeOffer();
 });
+
 socket.on("offer", async offer => {
-  const peer = createPeer();
-  await peer.setRemoteDescription(new RTCSessionDescription(offer));
-  for (const candidate of pendingCandidates) await peer.addIceCandidate(candidate);
-  pendingCandidates = [];
-  const answer = await peer.createAnswer();
-  await peer.setLocalDescription(answer);
-  socket.emit("answer", answer);
-});
-socket.on("answer", async answer => {
-  if (pc) {
-    await pc.setRemoteDescription(new RTCSessionDescription(answer));
-    for (const candidate of pendingCandidates) await pc.addIceCandidate(candidate);
-    pendingCandidates = [];
+  try {
+    const peer = createPeer();
+
+    await peer.setRemoteDescription(offer);
+    await addPendingCandidates();
+
+    const answer = await peer.createAnswer();
+    await peer.setLocalDescription(answer);
+
+    socket.emit("answer", answer);
+  } catch (error) {
+    console.error(error);
+    $("callStatus").textContent = "Could not connect. Please try again.";
   }
 });
-socket.on("ice-candidate", async candidate => {
-  if (!pc || !pc.remoteDescription) pendingCandidates.push(new RTCIceCandidate(candidate));
-  else await pc.addIceCandidate(new RTCIceCandidate(candidate));
+
+socket.on("answer", async answer => {
+  try {
+    if (!pc) return;
+
+    await pc.setRemoteDescription(answer);
+    await addPendingCandidates();
+  } catch (error) {
+    console.error(error);
+  }
 });
+
+socket.on("ice-candidate", async candidate => {
+  try {
+    const ice = new RTCIceCandidate(candidate);
+
+    if (pc && pc.remoteDescription) {
+      await pc.addIceCandidate(ice);
+    } else {
+      pendingCandidates.push(ice);
+    }
+  } catch (error) {
+    console.error(error);
+  }
+});
+
 socket.on("peer-left", () => {
   $("remoteVideo").srcObject = null;
   $("remotePlaceholder").classList.remove("hidden");
-  $("callStatus").textContent = "The other person left the room.";
-  if (pc) { pc.close(); pc = null; }
+  $("callStatus").textContent = "The other person left.";
+  if (pc) {
+    pc.close();
+    pc = null;
+  }
+  pendingCandidates = [];
 });
+
 socket.on("room-error", message => {
   cleanup();
   showHome(message);
 });
 
-$("createBtn").addEventListener("click", () => startRoom(makeCode()));
-$("joinBtn").addEventListener("click", () => startRoom($("roomInput").value.trim()));
-$("roomInput").addEventListener("input", e => e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6));
-$("copyBtn").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(roomCode); $("copyBtn").textContent = "Copied!"; }
-  catch { $("copyBtn").textContent = roomCode; }
-  setTimeout(() => $("copyBtn").textContent = "Copy", 1600);
+socket.on("connect_error", () => {
+  $("callStatus").textContent = "Server connection problem. Please retry.";
 });
+
+$("createBtn").addEventListener("click", () => {
+  startRoom(makeCode());
+});
+
+$("joinBtn").addEventListener("click", () => {
+  startRoom($("roomInput").value);
+});
+
+$("roomInput").addEventListener("input", event => {
+  event.target.value = event.target.value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6);
+});
+
+$("copyBtn").addEventListener("click", async () => {
+  const link = location.origin + "/?room=" + roomCode;
+
+  try {
+    await navigator.clipboard.writeText(link);
+    $("copyBtn").textContent = "Link Copied!";
+  } catch {
+    window.prompt("Copy this meeting link:", link);
+  }
+
+  setTimeout(() => {
+    $("copyBtn").textContent = "Copy Meeting Link";
+  }, 2000);
+});
+
 $("micBtn").addEventListener("click", () => {
   if (!localStream) return;
+
   const track = localStream.getAudioTracks()[0];
+  if (!track) return;
+
   track.enabled = !track.enabled;
-  $("micBtn").classList.toggle("off", !track.enabled);
-  $("micBtn").querySelector("span").textContent = track.enabled ? "Mute" : "Unmute";
+  $("micBtn").textContent = track.enabled ? "Mute" : "Unmute";
 });
+
 $("cameraBtn").addEventListener("click", () => {
   if (!localStream) return;
+
   const track = localStream.getVideoTracks()[0];
+  if (!track) return;
+
   track.enabled = !track.enabled;
-  $("cameraBtn").classList.toggle("off", !track.enabled);
-  $("cameraBtn").querySelector("span").textContent = track.enabled ? "Camera off" : "Camera on";
+  $("cameraBtn").textContent =
+    track.enabled ? "Camera off" : "Camera on";
 });
+
 function cleanup() {
-  if (pc) { pc.close(); pc = null; }
-  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  if (pc) {
+    pc.close();
+    pc = null;
+  }
+
+  if (localStream) {
+    localStream.getTracks().forEach(track => track.stop());
+    localStream = null;
+  }
+
   $("localVideo").srcObject = null;
   $("remoteVideo").srcObject = null;
+
   $("localPlaceholder").classList.remove("hidden");
   $("remotePlaceholder").classList.remove("hidden");
+
   pendingCandidates = [];
   roomCode = "";
+  isInitiator = false;
 }
+
 $("hangupBtn").addEventListener("click", () => {
   if (roomCode) socket.emit("leave-room");
+
   cleanup();
   showHome("Call ended.");
 });
-window.addEventListener("beforeunload", cleanup);
+
+const params = new URLSearchParams(location.search);
+const invitedRoom = params.get("room");
+
+if (invitedRoom) {
+  $("roomInput").value = invitedRoom.toUpperCase();
+  startRoom(invitedRoom);
+}
