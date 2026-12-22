@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101525">
+  <title>Zafir Connect — Private Video Rooms</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><div class="brand-mark">Z</div><div><strong>Zafir Connect</strong><small>Private video rooms</small></div></div>
+      <span class="secure"><i></i> Room-based calling</span>
+    </header>
+
+    <section id="welcome" class="welcome">
+      <div class="intro">
+        <span class="eyebrow">TWO PEOPLE. ONE PRIVATE ROOM.</span>
+        <h1>Face-to-face,<br><em>from anywhere.</em></h1>
+        <p>Create a six-character room code and share it with one person. No account needed.</p>
+      </div>
+      <div class="panel join-panel">
+        <div class="panel-icon">⌁</div>
+        <h2>Start a private call</h2>
+        <p class="muted">Create a new room or enter a code you received.</p>
+        <button id="createBtn" class="primary">Create room code <span>→</span></button>
+        <div class="or"><span>OR JOIN A ROOM</span></div>
+        <label for="roomInput">Room code</label>
+        <input id="roomInput" maxlength="6" placeholder="E.G. A7K2Q9" autocomplete="off">
+        <button id="joinBtn" class="secondary">Join room</button>
+        <p id="homeStatus" class="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section id="call" class="call hidden">
+      <div class="call-head">
+        <div><span class="eyebrow">LIVE ROOM</span><h2>You're connected to your room</h2></div>
+        <div class="room-pill">CODE <strong id="roomLabel">------</strong><button id="copyBtn" title="Copy room code">Copy</button></div>
+      </div>
+      <div class="videos">
+        <div class="video-card">
+          <video id="remoteVideo" autoplay playsinline></video>
+          <div id="remotePlaceholder" class="placeholder"><div class="avatar">?</div><strong>Waiting for the other person</strong><small>Ask them to enter your room code</small></div>
+          <span class="video-tag">OTHER PERSON</span>
+        </div>
+        <div class="video-card self-card">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <div id="localPlaceholder" class="placeholder"><div class="avatar">You</div><strong>Your camera preview</strong></div>
+          <span class="video-tag">YOU</span>
+        </div>
+      </div>
+      <p id="callStatus" class="call-status" aria-live="polite">Connecting…</p>
+      <div class="controls">
+        <button id="micBtn" class="control" aria-label="Toggle microphone">🎙 <span>Mute</span></button>
+        <button id="cameraBtn" class="control" aria-label="Toggle camera">▣ <span>Camera off</span></button>
+        <button id="hangupBtn" class="hangup">End call</button>
+      </div>
+      <p class="privacy-note">Your browser will ask permission to use your camera and microphone. Only share your room code with the person you want to call.</p>
+    </section>
+    <footer>Made for simple, private conversations <span>•</span> Zafir Connect</footer>
+  </main>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
