@@ -5,7 +5,17 @@ const { Server } = require("socket.io");
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: false } });
-app.use(express.static("public"));
+app.get("/", (req, res) => {
+  res.sendFile(__dirname + "/index.html");
+});
+
+app.get("/app.js", (req, res) => {
+  res.sendFile(__dirname + "/app.js");
+});
+
+app.get("/style.css", (req, res) => {
+  res.sendFile(__dirname + "/style.css");
+});
 
 const rooms = new Map();
 
